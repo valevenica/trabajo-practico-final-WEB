@@ -15,7 +15,8 @@
         <div class="form-grid">
             <div>
                 <label>Factura</label>
-                <InputFile OnChange="FacturaElegidaAsync" accept=".pdf" disabled="@Ocupado" />
+                @* La clave cambia al descartar la factura: así se puede volver a elegir el mismo archivo. *@
+                <InputFile @key="_claveArchivo" OnChange="FacturaElegidaAsync" accept=".pdf" disabled="@Ocupado" />
             </div>
             <div>
                 <label>Proveedor</label>
@@ -38,7 +39,7 @@
                     <tbody>
                         @foreach (var r in _renglonesFactura)
                         {
-                            <tr class="@(r.RecursoId.Length == 0 ? "import-noencontrado" : "")">
+                            <tr class="@(r.RecursoId.Length == 0 ? "import-noencontrado" : r.PorDescripcion && r.RecursoId == r.RecursoIdSugerido ? "import-sugerido" : "")">
                                 <td class="code">@r.Renglon.Codigo</td>
                                 <td>@r.Renglon.Descripcion</td>
                                 <td class="num"><input type="number" step="0.01" min="0" @bind="r.Cantidad" style="max-width: 110px" /> @r.Renglon.Unidad</td>
@@ -46,11 +47,28 @@
                                 <td>
                                     <select @bind="r.RecursoId">
                                         <option value="">— No ingresar —</option>
+                                        <option value="@InsumoNuevo">+ Crear insumo nuevo</option>
                                         @foreach (var i in _items.Where(x => !x.EsProducto))
                                         {
                                             <option value="@i.Id">@i.Nombre (@i.Unidad)</option>
                                         }
                                     </select>
+                                    @if (r.RecursoId == InsumoNuevo)
+                                    {
+                                        <div class="renglon-nuevo">
+                                            <input @bind="r.NombreNuevo" placeholder="Nombre del insumo" title="Nombre del insumo nuevo" />
+                                            <input @bind="r.UnidadNueva" placeholder="Unidad" title="Unidad de medida" />
+                                        </div>
+                                        <div class="small muted">Se crea al agregar a la lista, con el precio de la factura@(_facturaProveedorId.Length > 0 ? " y el código del proveedor" : "").</div>
+                                    }
+                                    else if (r.RecursoId.Length > 0 && r.RecursoId == r.RecursoIdSugerido && r.Origen.Length > 0)
+                                    {
+                                        <div class="small @(r.PorDescripcion ? "texto-aviso" : "muted")">@r.Origen</div>
+                                    }
+                                    else if (r.RecursoId.Length == 0 && r.Renglon.Codigo.Length > 0)
+                                    {
+                                        <div class="small muted">No se reconoció el código: elegí el insumo o creá uno nuevo.</div>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -62,7 +80,7 @@
                 </table>
             </div>
             <div class="form-actions">
-                <button class="btn btn-secondary" disabled="@(Ocupado || !_renglonesFactura.Any(x => x.RecursoId.Length > 0))" @onclick="AgregarRenglonesFactura">
+                <button class="btn btn-secondary" disabled="@(Ocupado || !_renglonesFactura.Any(x => x.RecursoId.Length > 0))" @onclick="() => EjecutarAsync(AgregarRenglonesFacturaAsync)">
                     Agregar a la lista de ingreso (@_renglonesFactura.Count(x => x.RecursoId.Length > 0))
                 </button>
                 <button class="btn btn-link" @onclick="DescartarFactura">Descartar factura</button>
@@ -139,7 +157,16 @@
     private string _facturaProveedorId = string.Empty;
     private List<RenglonFactura> _renglonesFactura = new();
 
+    /// <summary>Valor de la opción «Crear insumo nuevo» en la columna Insumo del sistema.</summary>
+    private const string InsumoNuevo = "nuevo";
+
     protected override async Task CargarAsync()
+    {
+        await CargarItemsAsync();
+        StatusMessage = "Listo para registrar ingresos.";
+    }
+
+    private async Task CargarItemsAsync()
     {
         var unitOfWork = Servicio<IUnitOfWork>();
         var productos = await unitOfWork.Productos.ListActivosAsync();
@@ -149,7 +176,6 @@
         _items = _recursos.OrderBy(r => r.Nombre).Select(r => new StockItem(r.Id, r.Nombre, false, r.UnidadMedida))
             .Concat(productos.OrderBy(p => p.Nombre).Select(p => new StockItem(p.Id, p.Nombre, true, "u.")))
             .ToList();
-        StatusMessage = "Listo para registrar ingresos.";
     }
 
     private Task FacturaElegidaAsync(InputFileChangeEventArgs e) => EjecutarAsync(async () =>
@@ -202,29 +228,104 @@
         var unitOfWork = Servicio<IUnitOfWork>();
         var proveedorId = Guid.TryParse(_facturaProveedorId, out var id) ? id : (Guid?)null;
         var renglones = new List<RenglonFactura>();
+        var insumos = _recursos.Select(r => (r.Id, r.Nombre)).ToList();
         foreach (var renglon in _factura.Renglones)
         {
             Recurso? recurso = null;
+            var origen = string.Empty;
             if (renglon.Codigo.Length > 0)
             {
+                // 1) Código que este proveedor usa para el insumo (cargado en «Proveedores del insumo»).
                 if (proveedorId is { } pid && await unitOfWork.RecursoProveedores.GetByProveedorAndCodigoAsync(pid, renglon.Codigo) is { } vinculo)
                 {
                     recurso = _recursos.FirstOrDefault(r => r.Id == vinculo.RecursoId);
+                    origen = "Reconocido por el código del proveedor.";
                 }
 
-                recurso ??= _recursos.FirstOrDefault(r => string.Equals(r.Codigo, renglon.Codigo, StringComparison.OrdinalIgnoreCase));
+                // 2) Sin proveedor reconocido: el mismo código guardado para un único insumo, de cualquier proveedor.
+                if (recurso is null)
+                {
+                    var conEseCodigo = (await unitOfWork.RecursoProveedores.ListByCodigoProveedorAsync(renglon.Codigo))
+                        .Select(x => x.RecursoId).Distinct().ToList();
+                    if (conEseCodigo.Count == 1 && _recursos.FirstOrDefault(r => r.Id == conEseCodigo[0]) is { } porCodigo)
+                    {
+                        recurso = porCodigo;
+                        origen = "Reconocido por el código de proveedor guardado en el insumo.";
+                    }
+                }
+
+                // 3) Código propio del insumo.
+                if (recurso is null && _recursos.FirstOrDefault(r => string.Equals(r.Codigo, renglon.Codigo, StringComparison.OrdinalIgnoreCase)) is { } propio)
+                {
+                    recurso = propio;
+                    origen = "Reconocido por el código del insumo.";
+                }
             }
 
-            renglones.Add(new RenglonFactura(renglon) { Cantidad = renglon.Cantidad, RecursoId = recurso?.Id.ToString() ?? string.Empty });
+            // 4) Sin coincidencia de código: el insumo cuyo nombre más se parece a la descripción, para que el usuario lo confirme.
+            var porDescripcion = false;
+            if (recurso is null && CoincidenciaInsumo.Sugerir(renglon.Descripcion, insumos) is { } sugerido)
+            {
+                recurso = _recursos.First(r => r.Id == sugerido);
+                origen = "Sugerido por la descripción: verificá que sea el correcto.";
+                porDescripcion = true;
+            }
+
+            var recursoId = recurso?.Id.ToString() ?? string.Empty;
+            renglones.Add(new RenglonFactura(renglon)
+            {
+                Cantidad = renglon.Cantidad,
+                RecursoId = recursoId,
+                RecursoIdSugerido = recursoId,
+                Origen = origen,
+                PorDescripcion = porDescripcion,
+                NombreNuevo = renglon.Descripcion,
+                UnidadNueva = renglon.Unidad
+            });
         }
 
         _renglonesFactura = renglones;
     }
 
-    private void AgregarRenglonesFactura()
+    private async Task AgregarRenglonesFacturaAsync()
     {
+        var facturas = Servicio<IFacturaInsumosService>();
+        var proveedorId = Guid.TryParse(_facturaProveedorId, out var pid) ? pid : (Guid?)null;
+        var seleccionados = _renglonesFactura.Where(x => x.RecursoId.Length > 0 && x.Cantidad > 0).ToList();
+
+        // Primero se validan los insumos nuevos, para no crear algunos y fallar en otro.
+        var sinNombre = seleccionados.FirstOrDefault(x => x.RecursoId == InsumoNuevo && string.IsNullOrWhiteSpace(x.NombreNuevo));
+        if (sinNombre is not null)
+        {
+            MostrarError($"Indicá el nombre del insumo nuevo para el renglón «{sinNombre.Renglon.Descripcion}».");
+            return;
+        }
+
+        var creados = new List<string>();
+        var codigosGuardados = 0;
+        foreach (var r in seleccionados)
+        {
+            if (r.RecursoId == InsumoNuevo)
+            {
+                var recurso = await facturas.CrearInsumoAsync(r.Renglon, r.NombreNuevo, r.UnidadNueva, proveedorId, Session.Actor);
+                r.RecursoId = recurso.Id.ToString();
+                creados.Add(recurso.Nombre);
+            }
+            else if (proveedorId is { } proveedor && Guid.TryParse(r.RecursoId, out var recursoId)
+                     && await facturas.RecordarCodigoProveedorAsync(recursoId, proveedor, r.Renglon.Codigo, r.Renglon.PrecioUnitario))
+            {
+                // Asignado a mano (o sugerido) a un insumo que todavía no tenía este código del proveedor: queda guardado.
+                codigosGuardados++;
+            }
+        }
+
+        if (creados.Count > 0)
+        {
+            await CargarItemsAsync();
+        }
+
         var agregados = 0;
-        foreach (var r in _renglonesFactura.Where(x => x.RecursoId.Length > 0 && x.Cantidad > 0))
+        foreach (var r in seleccionados)
         {
             var item = _items.FirstOrDefault(x => !x.EsProducto && x.Id.ToString() == r.RecursoId);
             if (item is null) { continue; }
@@ -237,11 +338,17 @@
 
         var comprobante = _factura?.NumeroComprobante;
         DescartarFactura();
-        StatusMessage = $"{agregados} renglón(es) de la factura {comprobante} agregados a la lista. Revisalos y registrá el ingreso para aplicarlos.";
+        StatusMessage = $"{agregados} renglón(es) de la factura {comprobante} agregados a la lista."
+            + (creados.Count > 0 ? $" Insumos creados: {string.Join(", ", creados)}." : string.Empty)
+            + (codigosGuardados > 0 ? $" Se guardó el código del proveedor en {codigosGuardados} insumo(s) para reconocerlos en la próxima factura." : string.Empty)
+            + " Revisalos y registrá el ingreso para aplicarlos.";
     }
+
+    private int _claveArchivo;
 
     private void DescartarFactura()
     {
+        _claveArchivo++;
         _factura = null;
         _facturaProveedorId = string.Empty;
         _renglonesFactura = new();
@@ -294,7 +401,16 @@
         public FacturaRenglon Renglon { get; } = renglon;
         public decimal Cantidad { get; set; }
 
-        /// <summary>Insumo elegido para el renglón; vacío = no se ingresa.</summary>
+        /// <summary>Insumo elegido para el renglón; vacío = no se ingresa; «nuevo» = se crea al agregar a la lista.</summary>
         public string RecursoId { get; set; } = string.Empty;
+
+        /// <summary>Insumo que propuso el sistema al leer la factura, y cómo lo reconoció.</summary>
+        public string RecursoIdSugerido { get; set; } = string.Empty;
+        public string Origen { get; set; } = string.Empty;
+        public bool PorDescripcion { get; set; }
+
+        /// <summary>Datos del insumo nuevo, si se elige «Crear insumo nuevo».</summary>
+        public string NombreNuevo { get; set; } = string.Empty;
+        public string UnidadNueva { get; set; } = string.Empty;
     }
 }

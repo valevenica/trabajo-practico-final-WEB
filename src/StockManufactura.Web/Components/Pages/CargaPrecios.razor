@@ -8,8 +8,9 @@
 
 <PaginaMarco Titulo="Carga masiva de precios" Cargando="Cargando" AccesoDenegado="@AccesoDenegado">
     <div class="card">
-        <p class="muted">Elegí el proveedor y un archivo Excel (.xlsx) con 2 columnas: <strong>Código de proveedor</strong> y
-            <strong>Precio</strong> (la primera fila se toma como encabezado y se ignora). Solo se actualizan los insumos que tengan
+        <p class="muted">Elegí un archivo Excel (.xlsx) con 2 columnas: <strong>Código de proveedor</strong> y
+            <strong>Precio</strong> (la primera fila se toma como encabezado y se ignora). El proveedor se reconoce por los códigos
+            del archivo o por su nombre; si no se reconoce, o para cambiarlo, elegilo en la lista. Solo se actualizan los insumos que tengan
             ese código cargado en «Proveedores del insumo». Los códigos que no se encuentren se pueden vincular a un insumo
             existente o dar de alta como insumo nuevo desde la vista previa.</p>
         <div class="form-grid">
@@ -25,7 +26,7 @@
             </div>
             <div>
                 <label>Archivo</label>
-                <InputFile OnChange="ArchivoElegidoAsync" accept=".xlsx" disabled="@(_proveedorId is null || Ocupado)" />
+                <InputFile OnChange="ArchivoElegidoAsync" accept=".xlsx" disabled="@Ocupado" />
                 @if (_archivoNombre is not null) { <div class="muted small">@_archivoNombre</div> }
             </div>
         </div>
@@ -43,13 +44,14 @@
             </div>
             <div class="table-wrap">
                 <table class="table">
-                    <thead><tr><th class="num">Fila</th><th>Código proveedor</th><th>Insumo</th><th class="num">Precio actual</th><th class="num">Precio nuevo</th><th>Estado</th><th>Mensaje</th><th></th></tr></thead>
+                    <thead><tr><th class="num">Fila</th><th>Código proveedor</th><th>Descripción del proveedor</th><th>Insumo</th><th class="num">Precio actual</th><th class="num">Precio nuevo</th><th>Estado</th><th>Mensaje</th><th></th></tr></thead>
                     <tbody>
                         @foreach (var f in _filas)
                         {
                             <tr class="import-@f.Status.ToString().ToLowerInvariant()">
                                 <td class="num">@f.Fila</td>
                                 <td>@f.CodigoProveedor</td>
+                                <td>@(f.Descripcion.Length > 0 ? f.Descripcion : "—")</td>
                                 <td>@(f.RecursoNombre ?? "—")</td>
                                 <td class="num">@(f.PrecioActual?.ToString("N2", Cultura) ?? "—")</td>
                                 <td class="num">@(f.Precio?.ToString("N2", Cultura) ?? f.PrecioTexto)</td>
@@ -127,6 +129,8 @@
 
     private List<Proveedor> _proveedores = new();
     private Guid? _proveedorId;
+    /// <summary>El usuario eligió el proveedor en la lista: ya no se reemplaza por el reconocido en el archivo.</summary>
+    private bool _proveedorElegidoAMano;
     private byte[]? _archivo;
     private string? _archivoNombre;
     private IReadOnlyList<ResourcePriceImportRow> _filas = Array.Empty<ResourcePriceImportRow>();
@@ -144,12 +148,13 @@
     protected override async Task CargarAsync()
     {
         _proveedores = (await Servicio<IUnitOfWork>().Proveedores.ListAsync()).Where(p => p.Activo).OrderBy(p => p.Nombre).ToList();
-        StatusMessage = "Elegí un proveedor y un archivo Excel (.xlsx) con columnas: Código de proveedor | Precio.";
+        StatusMessage = "Elegí un archivo Excel (.xlsx) con columnas: Código de proveedor | Precio. El proveedor se reconoce solo o se elige en la lista.";
     }
 
     private Task CambiarProveedorAsync(ChangeEventArgs e)
     {
         _proveedorId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        _proveedorElegidoAMano = _proveedorId is not null;
         _filas = Array.Empty<ResourcePriceImportRow>();
         _alta = null;
         // Si ya había un archivo elegido se vuelve a leer contra el nuevo proveedor.
@@ -168,20 +173,72 @@
         await e.File.OpenReadStream(TamanioMaximo).CopyToAsync(memoria);
         _archivo = memoria.ToArray();
         _archivoNombre = e.File.Name;
-        await ParsearAsync();
+        _filas = Array.Empty<ResourcePriceImportRow>();
+        _alta = null;
+
+        // Sin proveedor elegido, se intenta reconocer por los códigos del archivo o por su nombre.
+        string? reconocido = null;
+        if (!_proveedorElegidoAMano)
+        {
+            _proveedorId = null;
+            reconocido = await DetectarProveedorAsync();
+            if (StatusEsError) { return; }
+            if (_proveedorId is null)
+            {
+                StatusMessage = $"Archivo «{_archivoNombre}» cargado. No se reconoció el proveedor: elegilo en la lista para ver la vista previa.";
+                return;
+            }
+        }
+
+        await ParsearAsync(reconocido);
     });
 
-    private async Task ParsearAsync()
+    /// <summary>Reconoce el proveedor del archivo; devuelve la explicación para el usuario o <c>null</c> si no lo reconoció.</summary>
+    private async Task<string?> DetectarProveedorAsync()
+    {
+        try
+        {
+            using var stream = new MemoryStream(_archivo!);
+            var codigos = await Importacion.LeerCodigosAsync(stream);
+            var conocidos = new List<(Guid ProveedorId, string Codigo)>();
+            foreach (var codigo in codigos)
+            {
+                conocidos.AddRange((await UnitOfWork.RecursoProveedores.ListByCodigoProveedorAsync(codigo)).Select(v => (v.ProveedorId, codigo)));
+            }
+
+            var detectado = DeteccionProveedor.Detectar(_archivoNombre ?? string.Empty,
+                _proveedores.Select(p => (p.Id, p.Nombre, p.RazonSocial, p.Cuit)), conocidos);
+            if (detectado is null) { return null; }
+
+            _proveedorId = detectado.ProveedorId;
+            return $"Proveedor reconocido: {NombreProveedor}, {detectado.Motivo}. Si no es el correcto, cambialo en la lista.";
+        }
+        catch (Exception ex)
+        {
+            MostrarError($"Error al leer el archivo: {ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task ParsearAsync() => await ParsearAsync(null);
+
+    private async Task ParsearAsync(string? aviso)
     {
         if (_proveedorId is null || _archivo is null) { return; }
 
         try
         {
+            using (var lectura = new MemoryStream(_archivo))
+            {
+                var columnas = await Importacion.DetectarColumnasAsync(lectura);
+                aviso = (aviso is null ? string.Empty : aviso + " ") + columnas.Resumen;
+            }
+
             using var stream = new MemoryStream(_archivo);
             _filas = await Importacion.ParsearAsync(stream, _proveedorId.Value);
-            StatusMessage = _filas.Count == 0
+            StatusMessage = (aviso is null ? string.Empty : aviso + " ") + (_filas.Count == 0
                 ? "El archivo no tiene filas con datos."
-                : $"{_filas.Count} fila(s) leídas. {CantidadOk} con precio nuevo listas para importar.";
+                : $"{_filas.Count} fila(s) leídas. {CantidadOk} con precio nuevo listas para importar.");
         }
         catch (Exception ex)
         {
@@ -221,7 +278,11 @@
         {
             CodigoProveedor = fila.CodigoProveedor,
             Codigo = fila.CodigoProveedor,
-            Precio = fila.Precio ?? 0
+            // Para un insumo nuevo se propone la descripción que puso el proveedor en su lista.
+            Nombre = fila.Descripcion,
+            Precio = fila.Precio ?? 0,
+            // Y para vincular a uno existente, se preselecciona el que más se parece a esa descripción.
+            RecursoId = CoincidenciaInsumo.Sugerir(fila.Descripcion, _insumosSinEsteProveedor.Select(r => (r.Id, r.Nombre)))?.ToString() ?? string.Empty
         };
         StatusMessage = string.Empty;
     }

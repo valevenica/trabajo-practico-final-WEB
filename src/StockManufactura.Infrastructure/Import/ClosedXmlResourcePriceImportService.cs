@@ -23,31 +23,75 @@ namespace StockManufactura.Infrastructure.Import
             _resourcePricingService = resourcePricingService ?? throw new ArgumentNullException(nameof(resourcePricingService));
         }
 
+        public Task<ColumnasListaPrecios> DetectarColumnasAsync(Stream excelStream, CancellationToken cancellationToken = default)
+        {
+            using var workbook = new XLWorkbook(excelStream);
+            return Task.FromResult(Columnas(workbook.Worksheets.First()));
+        }
+
+        public Task<IReadOnlyList<string>> LeerCodigosAsync(Stream excelStream, CancellationToken cancellationToken = default)
+        {
+            using var workbook = new XLWorkbook(excelStream);
+            var hoja = workbook.Worksheets.First();
+            var columnas = Columnas(hoja);
+            IReadOnlyList<string> codigos = FilasDeDatos(hoja, columnas)
+                .Select(fila => fila.Cell(columnas.Codigo).GetString().Trim())
+                .Where(codigo => codigo.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return Task.FromResult(codigos);
+        }
+
+        /// <summary>Columnas de código, precio y descripción, reconocidas a partir de las primeras 40 filas de la hoja.</summary>
+        private static ColumnasListaPrecios Columnas(IXLWorksheet hoja)
+        {
+            var usado = hoja.RangeUsed();
+            if (usado is null)
+            {
+                throw new InvalidOperationException("La planilla está vacía.");
+            }
+
+            var ultimaColumna = usado.LastColumn().ColumnNumber();
+            var ultimaFila = Math.Min(usado.LastRow().RowNumber(), 40);
+            var filas = new List<IReadOnlyList<string>>();
+            for (var r = 1; r <= ultimaFila; r++)
+            {
+                filas.Add(Enumerable.Range(1, ultimaColumna).Select(c => hoja.Cell(r, c).GetString()).ToList());
+            }
+
+            return ColumnasListaPrecios.Detectar(filas);
+        }
+
+        private static IEnumerable<IXLRow> FilasDeDatos(IXLWorksheet hoja, ColumnasListaPrecios columnas)
+            => hoja.RowsUsed().Where(fila => fila.RowNumber() > columnas.FilaEncabezado);
+
         public async Task<IReadOnlyList<ResourcePriceImportRow>> ParsearAsync(Stream excelStream, Guid proveedorId, CancellationToken cancellationToken = default)
         {
             var resultado = new List<ResourcePriceImportRow>();
 
             using var workbook = new XLWorkbook(excelStream);
             var hoja = workbook.Worksheets.First();
-            var filasUsadas = hoja.RowsUsed().Skip(1);
+            var columnas = Columnas(hoja);
 
-            foreach (var fila in filasUsadas)
+            foreach (var fila in FilasDeDatos(hoja, columnas))
             {
-                var codigo = fila.Cell(1).GetString().Trim();
-                if (string.IsNullOrEmpty(codigo))
+                var codigo = fila.Cell(columnas.Codigo).GetString().Trim();
+                var precioTexto = fila.Cell(columnas.Precio).GetString().Trim();
+                // Sin código o sin precio no es una fila de la lista (títulos de rubro, separadores, notas).
+                if (string.IsNullOrEmpty(codigo) || string.IsNullOrEmpty(precioTexto))
                 {
                     continue;
                 }
 
-                var precioTexto = fila.Cell(2).GetString().Trim();
                 var row = new ResourcePriceImportRow
                 {
                     Fila = fila.RowNumber(),
                     CodigoProveedor = codigo,
+                    Descripcion = columnas.Descripcion is { } d ? fila.Cell(d).GetString().Trim() : string.Empty,
                     PrecioTexto = precioTexto
                 };
 
-                if (!TryParsePrecio(fila.Cell(2), precioTexto, out var precio) || precio < 0)
+                if (!TryParsePrecio(fila.Cell(columnas.Precio), precioTexto, out var precio) || precio < 0)
                 {
                     row.Status = ResourcePriceImportRowStatus.PrecioInvalido;
                     row.Mensaje = "Precio inválido.";
@@ -153,13 +197,17 @@ namespace StockManufactura.Infrastructure.Import
 
         private static bool TryParsePrecio(IXLCell cell, string texto, out decimal precio)
         {
-            if (cell.TryGetValue(out precio))
+            if (cell.DataType == XLDataType.Number && cell.TryGetValue(out precio))
             {
                 return true;
             }
 
-            return decimal.TryParse(texto, NumberStyles.Number, CultureInfo.InvariantCulture, out precio)
-                || decimal.TryParse(texto, NumberStyles.Number, CultureInfo.CurrentCulture, out precio);
+            // Texto: se admiten «$» y separadores de miles; con coma se lee como número argentino (1.234,50).
+            var limpio = texto.Replace("$", string.Empty).Trim();
+            var argentina = CultureInfo.GetCultureInfo("es-AR");
+            return limpio.Contains(',')
+                ? decimal.TryParse(limpio, NumberStyles.Number, argentina, out precio)
+                : decimal.TryParse(limpio, NumberStyles.Number, CultureInfo.InvariantCulture, out precio);
         }
     }
 }

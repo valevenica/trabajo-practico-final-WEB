@@ -48,5 +48,13 @@ namespace StockManufactura.Infrastructure.Repositories
                 .Include(x => x.Proveedor)
                 .FirstOrDefaultAsync(x => x.ProveedorId == proveedorId && x.CodigoProveedor == codigo);
         }
+
+        public async Task<IReadOnlyList<RecursoProveedor>> ListByCodigoProveedorAsync(string codigo)
+        {
+            return await _context.RecursoProveedores
+                .AsNoTracking()
+                .Where(x => x.CodigoProveedor == codigo)
+                .ToListAsync();
+        }
     }
 }

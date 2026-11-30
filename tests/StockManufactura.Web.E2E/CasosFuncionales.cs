@@ -300,7 +300,9 @@ public static class CasosFuncionales
             await admin.SelectOptionAsync("select", new SelectOptionValue { Label = "Botanica Aurora" }); await admin.WaitForTimeoutAsync(400);
             await admin.SetInputFilesAsync("input[type=file]", Path.Combine(AppContext.BaseDirectory, "precios.xlsx"));
             await admin.Locator("h2:has-text('Vista previa')").WaitForAsync(); await admin.WaitForTimeoutAsync(500);
-            var estados = await admin.Locator("tbody tr td:nth-child(6)").AllInnerTextsAsync();
+            // La columna «Estado» se ubica por su título, no por su posición en la tabla.
+            var columnaEstado = await admin.Locator("thead th").EvaluateAllAsync<int>("ths => ths.findIndex(th => th.textContent.trim() === 'Estado') + 1");
+            var estados = await admin.Locator($"tbody tr td:nth-child({columnaEstado})").AllInnerTextsAsync();
             Exigir(estados.Any(e => e.Contains("Listo") || e.Contains("Sin cambios")), "ninguna fila se asoció por código: " + string.Join(", ", estados));
             if (estados.Any(e => e.Contains("Listo")))
             {

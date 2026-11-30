@@ -74,6 +74,7 @@ namespace StockManufactura.Web.Infrastructure
             services.AddTransient<IResourcePricingService, ResourcePricingService>();
             services.AddTransient<ICatalogActivationService, CatalogActivationService>();
             services.AddTransient<IStockIntakeService, StockIntakeService>();
+            services.AddTransient<IFacturaInsumosService, FacturaInsumosService>();
             services.AddTransient<IResourcePriceImportService, ClosedXmlResourcePriceImportService>();
             services.AddSingleton<IFacturaPdfReader, PdfPigFacturaReader>();
             services.AddTransient<IUserManagementService, UserManagementService>();

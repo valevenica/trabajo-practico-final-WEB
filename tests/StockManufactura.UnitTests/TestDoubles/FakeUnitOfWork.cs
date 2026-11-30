@@ -218,6 +218,9 @@ public sealed class FakeRecursoProveedorRepository : FakeRepository<RecursoProve
 
     public Task<RecursoProveedor?> GetByProveedorAndCodigoAsync(Guid proveedorId, string codigo)
         => Task.FromResult(Items.FirstOrDefault(x => x.ProveedorId == proveedorId && x.CodigoProveedor == codigo));
+
+    public Task<IReadOnlyList<RecursoProveedor>> ListByCodigoProveedorAsync(string codigo)
+        => Task.FromResult<IReadOnlyList<RecursoProveedor>>(Items.Where(x => x.CodigoProveedor == codigo).ToArray());
 }
 
 public sealed class FakeRecursoTramoPrecioRepository : FakeRepository<RecursoTramoPrecio>, IRecursoTramoPrecioRepository

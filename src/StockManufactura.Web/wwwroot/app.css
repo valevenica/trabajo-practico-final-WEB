@@ -343,3 +343,10 @@ html.menu-oculto .content { padding-left: 64px; }
 .dialogo-frase { display: block; margin-bottom: 14px; font-size: 0.9rem; }
 .dialogo-frase input { display: block; width: 100%; margin-top: 6px; }
 .dialogo-botones { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+/* Vista previa de la factura en Ingresos: insumo sugerido por la descripción y alta de un insumo nuevo. */
+.table tr.import-sugerido td { background: var(--warning-bg); }
+.texto-aviso { color: #8A5A00; }
+.renglon-nuevo { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.renglon-nuevo input:first-child { flex: 2 1 160px; }
+.renglon-nuevo input:last-child { flex: 1 1 80px; }
