@@ -33,7 +33,10 @@ Menú agrupado (Dashboard, Stock, Proveedores, Clientes, Producción, Finanzas y
   creación, estado, orden y búsqueda; acciones para avanzar, cancelar, reabrir finalizadas y restaurar canceladas),
   inteligencia de negocio y faltantes.
 - Productos (con receta e historial de costos), insumos, insumos especiales (tramos de precio y simulador de consumo),
-  ingresos de stock y carga masiva de precios desde Excel.
+  ingresos de stock (a mano o desde la factura del proveedor en PDF, que reconoce el proveedor por el CUIT y cada
+  insumo por el código del proveedor, el código propio o la descripción, y permite crear el insumo que falte) y carga
+  masiva de precios desde Excel (reconoce el proveedor por los códigos o el nombre del archivo, y las columnas de
+  código, precio y descripción por sus encabezados, en cualquier orden).
 - Proveedores, clientes y órdenes de producción con varios productos por orden. Una orden finalizada se puede reabrir
   (vuelve a en proceso) y una cancelada se restaura al estado que tenía; cada alta y cambio de estado queda en el
   historial de estados de la orden (fecha y usuario), del que sale el indicador «Tiempo promedio de armado».
@@ -79,7 +82,7 @@ minuto. La recuperación de contraseña por correo no está configurada en la de
 
 | Proyecto | Qué cubre | Cómo se ejecuta |
 |---|---|---|
-| `tests/StockManufactura.UnitTests` | Servicios de las capas de aplicación e infraestructura (93 pruebas). | `dotnet test` |
+| `tests/StockManufactura.UnitTests` | Servicios de las capas de aplicación e infraestructura (114 pruebas). | `dotnet test` |
 | `tests/StockManufactura.Web.Tests` | Lógica propia de la web (períodos, permisos por módulo, sesión, movimiento de stock de pedidos) y pruebas de integración HTTP sobre el sitio completo en memoria: ingreso, cambio de contraseña obligatorio, redirección segura, menú por rol, descarga de copias (401/403/404), cierre de sesión, copias sobre la base configurada, restablecimiento de la base y modo demostración (68 pruebas). | `dotnet test` |
 | `tests/StockManufactura.Web.E2E` | 40 controles en Chrome contra un servidor levantado, incluida la vista de celular. Modifica datos: usar solo con una base de prueba. | Ver su `README.md` |
 

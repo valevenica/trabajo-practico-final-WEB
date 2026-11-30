@@ -1,6 +1,6 @@
 # Ejemplos de pruebas funcionales (versión web)
 
-Datos de ejemplo, pasos y resultado esperado de los casos F1 a F58 de la sección Prueba del documento del proyecto.
+Datos de ejemplo, pasos y resultado esperado de los casos F1 a F61 de la sección Prueba del documento del proyecto.
 Todos se ejecutan sobre una copia de la base de demostración (`demo/StockManufactura-demo.db`), con el servidor
 iniciado con `Demo__Habilitada=true`. Los casos F1 a F33 y F54 a F58 están automatizados en `tests/StockManufactura.Web.E2E`
 (`dotnet run -- casos`); los F34 a F46, en la suite de extremo a extremo y en `tests/StockManufactura.Web.Tests`.
@@ -67,10 +67,13 @@ Recursos auxiliares para los casos que dependen de servicios externos:
 | Caso | Datos y pasos | Resultado esperado |
 |---|---|---|
 | F7 | Carga masiva de precios con el proveedor «Botanica Aurora» y la planilla `precios.xlsx` de la suite. | Las filas se asocian por el código del proveedor («Listo» o «Sin cambios») y se importan. |
-| F49 | Carga masiva con «Ceras del Litoral» y `1_Precios_Ceras_del_Litoral_alta.xlsx`. Con «Agregar», vincular `CL-CERA-01`, `CL-MECHA-15` y `CL-FRASCO-220` a la cera, la mecha y el frasco. | Los cuatro códigos figuran como «No encontrado»; los vinculados pasan a «Sin cambios». |
-| F50 | Con «Agregar» en `CL-PARAF-05`, elegir «Crear insumo nuevo»: código `PAR-ESC`, nombre «Parafina en escamas», unidad `kg`. | Se crea el insumo con el precio 9,50 vinculado al proveedor. |
+| F49 | Carga masiva con `1_Precios_Ceras_del_Litoral_alta.xlsx`, sin elegir proveedor. Con «Agregar», vincular `CL-CERA-01`, `CL-MECHA-15` y `CL-FRASCO-220` a la cera, la mecha y el frasco. | Se reconoce «Ceras del Litoral» por el nombre del archivo y las columnas por sus encabezados (código B, precio D, descripción A). Los cuatro códigos figuran como «No encontrado» con la descripción del proveedor; al vincular, el insumo viene preseleccionado por la descripción y la fila pasa a «Sin cambios». |
+| F50 | Con «Agregar» en `CL-PARAF-05`, elegir «Crear insumo nuevo» (el nombre viene con la descripción del proveedor): código `PAR-ESC`, unidad `kg`. | Se crea el insumo con el precio 9,50 vinculado al proveedor. |
 | F51 | En Ingresos, «Cargar desde factura (PDF)» con `2_Factura_ficticia_Ceras_del_Litoral.pdf`; agregar a la lista y registrar el ingreso. | Se reconoce el proveedor por el CUIT y los cuatro insumos por su código; «Flete y embalaje» queda sin ingresar. El stock sube: +25 kg de cera, +200 mechas, +48 frascos y +10 kg de parafina. |
-| — | Carga masiva con `3_Precios_Ceras_del_Litoral_aumento.xlsx`. | Tres precios «Listo», uno «Sin cambios» y `CL-XX-999` con precio inválido. |
+| — | Carga masiva con `3_Precios_Ceras_del_Litoral_aumento.xlsx` (otro formato: Código, Producto, Presentación, Precio ($)). | El proveedor se reconoce por los códigos; tres precios «Listo», uno «Sin cambios» y `CL-XX-999` con precio inválido. |
+| F59 | En Ingresos, cargar `2_Factura_ficticia_Ceras_del_Litoral.pdf` sobre una base nueva, sin el paso F49. | Cera, mecha y frasco quedan elegidos por la descripción (filas en amarillo, «Sugerido por la descripción»); parafina y flete quedan sin reconocer. |
+| F60 | En esa factura, elegir «+ Crear insumo nuevo» para «Parafina en escamas» y agregar a la lista. | Se crea el insumo con el nombre, la unidad y el precio de la factura y el código del proveedor; a los insumos elegidos se les guarda el código del proveedor. Al volver a cargar la factura, los cuatro se reconocen por el código del proveedor. |
+| F61 | Carga masiva de una lista con título, rubros y columnas «Descripción», «Cód. artículo», «Unidad» y «Precio unitario», con precios como «$ 1.250,50». | Se toman las columnas por sus encabezados, se ignoran los títulos y rubros, y los precios se leen bien. |
 
 ## Órdenes y stock
 
