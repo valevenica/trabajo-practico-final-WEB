@@ -71,6 +71,7 @@ namespace StockManufactura.Application.Services
                 ValorInventarioProductos = productosActivos.Sum(p => p.StockActual * p.CostoFabricacionActual),
                 OrdenesFinalizadas = ordenesPeriodo.Count(o => o.Estado == EstadoOrdenProduccion.Finalizada),
                 OrdenesEnProceso = ordenes.Count(o => o.Estado == EstadoOrdenProduccion.EnProceso),
+                OrdenesEnEspera = ordenes.Count(o => o.Estado is EstadoOrdenProduccion.Borrador or EstadoOrdenProduccion.Planificada),
                 ProduccionValorizada = ordenesPeriodo
                     .Where(o => o.Estado == EstadoOrdenProduccion.Finalizada)
                     .SelectMany(o => o.Items)
@@ -182,12 +183,25 @@ namespace StockManufactura.Application.Services
 
         private static IEnumerable<ChartPoint> CalcularEvolucion(IReadOnlyCollection<ProductCostHistory> historial)
         {
-            var cursor = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1).AddMonths(-(MesesEvolucion - 1));
+            // Cada mes muestra el costo vigente al cierre: el último recalculado de cada producto hasta ese mes. Un mes sin
+            // recálculos conserva los costos anteriores (no vale cero); los meses previos al primer recálculo no se muestran.
+            var cursor = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(-(MesesEvolucion - 1));
             for (var i = 0; i < MesesEvolucion; i++)
             {
                 var mes = cursor.AddMonths(i);
-                var delMes = historial.Where(h => h.Fecha.Year == mes.Year && h.Fecha.Month == mes.Month).ToArray();
-                var promedio = delMes.Length == 0 ? 0m : delMes.Average(h => h.CostoNuevo);
+                var cierre = mes.AddMonths(1);
+                var vigentes = historial
+                    .Where(h => PeriodoMensual.Local(h.Fecha) < cierre)
+                    .GroupBy(h => h.ProductId)
+                    .Select(g => g.OrderBy(h => h.Fecha).Last().CostoNuevo)
+                    .ToArray();
+                if (vigentes.Length == 0)
+                {
+                    continue;
+                }
+
+                var promedio = vigentes.Average();
+                var recalculos = historial.Count(h => PeriodoMensual.Contiene(h.Fecha, mes.Year, mes.Month));
                 var etiqueta = mes.ToString("MMM yy", Cultura);
 
                 yield return new ChartPoint
@@ -195,7 +209,7 @@ namespace StockManufactura.Application.Services
                     Etiqueta = char.ToUpperInvariant(etiqueta[0]) + etiqueta[1..],
                     Valor = Math.Round(promedio, 2),
                     ValorFormateado = FormatoMoneda(promedio),
-                    Detalle = $"{delMes.Length} recálculo(s)"
+                    Detalle = $"{vigentes.Length} producto(s) · {recalculos} recálculo(s) en el mes"
                 };
             }
         }
@@ -299,15 +313,7 @@ namespace StockManufactura.Application.Services
             return lista;
         }
 
-        private static bool EnPeriodo(DateTime valor, int? year, int? month)
-        {
-            if (year is null || month is null)
-            {
-                return true;
-            }
-
-            return valor.Year == year.Value && valor.Month == month.Value;
-        }
+        private static bool EnPeriodo(DateTime valor, int? year, int? month) => PeriodoMensual.Contiene(valor, year, month);
 
         private static string DescribirPeriodo(int? year, int? month)
         {

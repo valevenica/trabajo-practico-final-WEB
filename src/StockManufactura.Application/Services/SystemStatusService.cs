@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using StockManufactura.Application.Interfaces;
+using StockManufactura.Application.Reports;
 using StockManufactura.Domain.Entities;
 using StockManufactura.Shared;
 
@@ -34,7 +35,7 @@ namespace StockManufactura.Application.Services
 
         public Task<SystemStatusSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
         {
-            var now = DateTime.UtcNow;
+            var now = DateTime.Now;
             return GetSnapshotAsync(now.Year, now.Month, cancellationToken);
         }
 
@@ -157,14 +158,6 @@ namespace StockManufactura.Application.Services
             => finished.SelectMany(order => order.Items)
                 .Sum(item => (productsById.TryGetValue(item.ProductoId, out var product) ? product.PrecioSugeridoActual : 0m) * item.Cantidad);
 
-        private static bool IsInPeriod(DateTime value, int? year, int? month)
-        {
-            if (year is null || month is null)
-            {
-                return true;
-            }
-
-            return value.Year == year.Value && value.Month == month.Value;
-        }
+        private static bool IsInPeriod(DateTime value, int? year, int? month) => PeriodoMensual.Contiene(value, year, month);
     }
 }

@@ -33,8 +33,10 @@
                 <div class="kpi"><span class="kpi-label">Capital inmovilizado en insumos</span><span class="kpi-value">@Moneda(r.ValorInventarioInsumos)</span></div>
                 <div class="kpi"><span class="kpi-label">Valor de productos terminados</span><span class="kpi-value">@Moneda(r.ValorInventarioProductos)</span></div>
                 <div class="kpi"><span class="kpi-label">Producción valorizada del período</span><span class="kpi-value">@Moneda(r.ProduccionValorizada)</span></div>
-                <div class="kpi"><span class="kpi-label">Órdenes finalizadas / en proceso</span>
-                    <span class="kpi-value">@r.OrdenesFinalizadas <span class="muted">/</span> <span class="accent">@r.OrdenesEnProceso</span></span></div>
+                <div class="kpi" title="Finalizados: según la fecha de finalización, dentro del período elegido. En curso: los que hoy están en proceso o en espera, de cualquier mes (igual que en el Panel principal).">
+                    <span class="kpi-label">Pedidos finalizados del período / en curso</span>
+                    <span class="kpi-value">@r.OrdenesFinalizadas <span class="muted">/</span> <span class="accent">@r.OrdenesEnCurso</span></span>
+                    <span class="kpi-sub">@r.OrdenesEnProceso en proceso · @r.OrdenesEnEspera en espera</span></div>
             </div>
 
             <div class="card">
@@ -57,7 +59,7 @@
             <div class="charts">
                 @Grafico("Costo de fabricación por producto", "Los productos más caros de fabricar concentran el impacto de cualquier aumento de insumos.", r.CostoPorProducto)
                 @Grafico("Mayores aumentos de costo", "Variación porcentual acumulada en el período. Son los candidatos a revisar el precio de venta.", r.MayoresAumentos)
-                @Grafico("Evolución del costo promedio", "Promedio de los costos recalculados en cada uno de los últimos seis meses.", r.EvolucionCosto)
+                @Grafico("Evolución del costo promedio", "Costo promedio vigente de los productos al cierre de cada uno de los últimos seis meses. Un mes sin recálculos conserva el costo anterior.", r.EvolucionCosto)
                 @Grafico("Capital inmovilizado por insumo", "Stock actual valorizado al precio vigente. Orienta dónde conviene reducir compras.", r.InsumosPorValorInmovilizado)
                 @Grafico("Órdenes de producción por estado", "Distribución del total histórico de órdenes.", r.OrdenesPorEstado)
                 @Grafico("Actividad auditada por módulo", "Eventos registrados en la bitácora durante el período, por módulo del sistema.", r.ActividadPorModulo)

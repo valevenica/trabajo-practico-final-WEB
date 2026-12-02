@@ -40,8 +40,13 @@ namespace StockManufactura.Application.Reports
         public decimal MargenPromedio { get; init; }
         public decimal ValorInventarioInsumos { get; init; }
         public decimal ValorInventarioProductos { get; init; }
+        /// <summary>Pedidos finalizados en el período (según su fecha de finalización, en hora local).</summary>
         public int OrdenesFinalizadas { get; init; }
+
+        /// <summary>Pedidos en curso hoy, sin importar el período: en proceso y en espera (borrador o planificada).</summary>
         public int OrdenesEnProceso { get; init; }
+        public int OrdenesEnEspera { get; init; }
+        public int OrdenesEnCurso => OrdenesEnProceso + OrdenesEnEspera;
         public decimal ProduccionValorizada { get; init; }
         public decimal VariacionCostoPromedioPct { get; init; }
         public decimal CotizacionVigente { get; init; }
